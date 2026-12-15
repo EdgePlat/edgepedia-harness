@@ -1,6 +1,6 @@
 """python3 -m edgepedia download <top50k | top100k | top200k | full> [--to FOLDER] [--from ADDRESS]
 python3 -m edgepedia build-index [<release folder>] [--out <index.sqlite>]
-python3 -m edgepedia ask "<question>" --model <models/x.json> [--online | --offline [INDEX]] [--runner NAME | --hosted] [--base-url URL --model-name NAME [--api-key-env NAME]]
+python3 -m edgepedia ask "<question>" --model <models/x.json> [--online | --offline [INDEX]] [--runner NAME | --hosted] [--base-url URL] [--model-name NAME] [--api-key-env NAME]
 python3 -m edgepedia chat --model <models/x.json> [the same flags]: one turn per line typed, until end of input
 
 The model runs on this machine by default: llama.cpp at http://127.0.0.1:8080/v1, or the runner --runner names.
@@ -21,8 +21,8 @@ def add_chat_args(p):
     where.add_argument("--online", action="store_true", help="always look up at www.edgepedia.org")
     where.add_argument("--offline", nargs="?", const="", metavar="INDEX", help="always look up in the local index (optionally its path)")
     p.add_argument("--index", default=None, help=f"the local index (default {DEFAULT_INDEX})")
-    p.add_argument("--lang", default="en", help="the language asked of the live API when the model names none (offline, the corpus is English)")
-    p.add_argument("--model", help="a file in models/ (optional with --base-url and --model-name)")
+    p.add_argument("--lang", default="en", help="the language for the automatic offer and default for ask_edgepedia when it names none (offline, the corpus is English)")
+    p.add_argument("--model", help="a file in models/ (optional with --model-name, using --runner or --base-url)")
     p.add_argument("--runner", choices=list(RUNNERS), help="the local runner, at its usual address (default llama.cpp, http://127.0.0.1:8080/v1)")
     p.add_argument("--hosted", action="store_true", help="call the model file's hosted endpoint instead of a local runner")
     p.add_argument("--base-url", help="any OpenAI-style endpoint, e.g. http://127.0.0.1:8080/v1, instead of the model file's")
@@ -74,7 +74,7 @@ def main(argv=None):
     add_chat_args(c)
     args = p.parse_args(argv)
     if args.command == "ask" and args.question is None:
-        if args.offline:
+        if args.offline and not os.path.exists(os.path.expanduser(args.offline)) and not args.offline.endswith(".sqlite"):
             args.question, args.offline = args.offline, ""
         else:
             p.error("the following arguments are required: question")
@@ -91,12 +91,27 @@ def main(argv=None):
         if args.command == "ask":
             report(chat.ask(args.question))
             return 0
+        interactive = sys.stdin.isatty() and sys.stdout.isatty()
+        if interactive:
+            try:
+                import readline  # noqa: F401
+            except ImportError:
+                pass
         while True:
-            if sys.stdin.isatty():
-                print("> ", end="", file=sys.stderr, flush=True)
-            line = sys.stdin.readline()
-            if not line:
-                return 0
+            if interactive:
+                try:
+                    line = input("> ")
+                except EOFError:
+                    print(file=sys.stderr)
+                    return 0
+            else:
+                if sys.stdin.isatty():
+                    print("> ", end="", file=sys.stderr, flush=True)
+                line = sys.stdin.readline()
+                if not line:
+                    if sys.stdin.isatty():
+                        print(file=sys.stderr)
+                    return 0
             prompt = line.rstrip("\r\n")
             if prompt.strip():
                 try:
@@ -118,6 +133,10 @@ FAILURES = (ValueError, RuntimeError, LookupError, OSError, sqlite3.Error, http.
 def run(fn):
     try:
         sys.exit(fn())
+    except KeyboardInterrupt:
+        if sys.stdin.isatty() or sys.stderr.isatty():
+            print(file=sys.stderr)
+        sys.exit(130)
     except FAILURES as e:
         sys.exit(f"error: {e}")
 

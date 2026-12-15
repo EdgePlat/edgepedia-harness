@@ -33,3 +33,5 @@ llama-server -hf ggml-org/GLM-5.3-Flash-GGUF:Q2_K_S --jinja --port 8080
 ```
 
 DeepSeek V4.1 Flash 1214 has no GGUF yet.
+
+If `llama-server` auto-fits the context window below 32,768 tokens on a memory-constrained machine or older build, add `-c 32768` (or `--fit-ctx 32768`) so up to three full articles fit alongside the reply.

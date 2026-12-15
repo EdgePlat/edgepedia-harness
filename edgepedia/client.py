@@ -209,10 +209,12 @@ def lang_of(url):
 
 def search_text(text, limit=300):
     """What a live search sends as q: at most limit characters, cut at a word boundary where there is one."""
-    text = str(text or "")
+    text = str(text or "").strip()
     cut = text[:limit]
     if len(text) > limit and not text[limit].isspace() and re.search(r"\s", cut):
-        cut = re.sub(r"\s+\S*$", "", cut)
+        trimmed = re.sub(r"\s+\S*$", "", cut).strip()
+        if len(trimmed) >= limit // 2:
+            cut = trimmed
     return cut.strip()
 
 
@@ -348,32 +350,40 @@ class Edgepedia:
         longest first) is searched once and gives its first hit that is not a misspelling and not already found; a run of
         several words answered as a misspelling is searched again word by word, longest word first. At most `requests`
         searches in all; a later search that fails keeps what was found. No search's q is over 300 characters."""
-        from .offline import COMMON
+        from .offline import _COMMON
         whole = search_text(prompt)  # the runs come from the same cut text the search sends
-        found = [h for h in self._search_live(whole, k, lang) if h["match"] != "misspelling"][:k]
+        raw = self._search_live(whole, k, lang)
+        found = [h for h in raw if h["match"] != "misspelling"][:k]
         runs, run = [], []
         for word in fold(whole).split() + [None]:
-            if word is not None and word not in COMMON and len(run) < 6:
+            if word is not None and word not in _COMMON and len(run) < 6:
                 run.append(word)
                 continue
-            if run:
+            if run and not (len(run) == 1 and run[0].isascii() and len(run[0]) < 3):
                 runs.append(run)
-            run = [word] if word is not None and word not in COMMON else []
-        queue = sorted(runs, key=len, reverse=True)[:4]
-        searched = set()
+            run = [word] if word is not None and word not in _COMMON else []
+        queue = list(dict.fromkeys(search_text(" ".join(r)) for r in sorted(runs, key=len, reverse=True)))[:4]
+        whole_key = search_text(fold(whole))
+        whole_misspelling = bool(raw and raw[0]["match"] == "misspelling")
+        searched = set() if (" " in whole_key and whole_misspelling) else {whole_key}
         left = requests - 1
         while queue and left > 0 and len(found) < k:
-            q = search_text(" ".join(queue.pop(0)))
-            if q in searched:
+            q = queue.pop(0)
+            if not q or q in searched:
                 continue
             searched.add(q)
+            if q == whole_key and " " in q and whole_misspelling:
+                words = [w for w in sorted(q.split(), key=len, reverse=True) if not (w.isascii() and len(w) < 3)]
+                queue[:0] = words
+                continue
             left -= 1
             try:
                 hits = self._search_live(q, k, lang)
             except (Unreachable, RateLimited, Refused, LookupError):  # what was found stays
                 break
             if " " in q and hits and hits[0]["match"] == "misspelling":
-                queue[:0] = [[w] for w in sorted(q.split(), key=len, reverse=True)]
+                words = [w for w in sorted(q.split(), key=len, reverse=True) if not (w.isascii() and len(w) < 3)]
+                queue[:0] = words
                 continue
             have = {h["url"] for h in found}
             found += [h for h in hits if h["match"] != "misspelling" and h["url"] not in have][:1]
@@ -398,8 +408,16 @@ class Edgepedia:
         if lang and lang != "en":
             params["lang"] = lang
         answer = self._get("/api/v1/search?" + urllib.parse.urlencode(params))
-        return [{"id": r["id"], "title": r["title"], "url": r["url"], "snippet": r.get("snippet") or r.get("excerpt") or "",
-                 "where": "online", "lang": lang_of(r["url"]), "match": r.get("match")} for r in answer.get("results", [])][:k]
+        results = answer.get("results")
+        if not isinstance(results, list):
+            raise Unreachable("www.edgepedia.org answered with a page that is not the API's")
+        out = []
+        for r in results[:k]:
+            if not isinstance(r, dict) or not all(isinstance(r.get(f), str) for f in ("id", "title", "url")):
+                raise Unreachable("www.edgepedia.org answered with a page that is not the API's")
+            out.append({"id": r["id"], "title": r["title"], "url": r["url"], "snippet": r.get("snippet") or r.get("excerpt") or "",
+                        "where": "online", "lang": lang_of(r["url"]), "match": r.get("match")})
+        return out
 
     def _read_live(self, path, max_chars, lang, section=None):
         if not path:
@@ -422,8 +440,12 @@ class Edgepedia:
             # a section the API does not serve (References): the whole article, sliced here as offline
             params.pop("section")
             a = self._get(address + ("?" + urllib.parse.urlencode(params) if params else ""))
+            if not isinstance(a.get("markdown"), str) or not isinstance(a.get("title"), str):
+                raise Unreachable("www.edgepedia.org answered with a page that is not the API's")
             text, name = section_of(strip_footer(a["markdown"]), a["title"], section)
             a = a | {"markdown": text, "section": name}
+        if not all(isinstance(a.get(f), str) for f in ("id", "title", "url", "markdown")):
+            raise Unreachable("www.edgepedia.org answered with a page that is not the API's")
         found = {"id": a["id"], "title": a["title"], "url": a["url"], "snippet": a.get("snippet") or a.get("excerpt") or ""}
         body = strip_comments(a["markdown"]) if a.get("section") else strip_footer(a["markdown"])
         return article(found, body, max_chars, "online", a.get("lang") or "en", a.get("section"),
@@ -434,7 +456,10 @@ class Edgepedia:
         try:
             with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
                 body = r.read()
-            return json.loads(body.decode("utf-8"))
+            data = json.loads(body.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("not a JSON object")
+            return data
         except ValueError:  # not JSON: a portal, a proxy, or a block page answered instead of the API
             raise Unreachable("www.edgepedia.org answered with a page that is not the API's") from None
         except urllib.error.HTTPError as e:

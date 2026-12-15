@@ -58,6 +58,8 @@ def build_index(release_dir, out_path, log=sys.stderr):
             os.path.join(glob.escape(release_dir), "edgepedia-en-*", "manifest.json")):
         release_dir = find_release(release_dir)  # the release root (card, license, size folders): its one size, or the choice named
     out_path = os.path.expanduser(out_path)
+    if os.path.isdir(out_path):
+        raise ValueError(f"--out {out_path} is a folder; pass a file path such as {os.path.join(out_path, 'index.sqlite')}")
     tmp = out_path + ".building"
     try:
         return _build(release_dir, out_path, tmp, log)

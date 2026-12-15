@@ -1,11 +1,10 @@
 """Four compound tests, one per seam: the live client on recorded answers (the cut and section reads included, live
 against offline, and the live candidates); auto mode with the site's health check answering, then failing; the download
-and the offline index over a small-size fixture release (SPEC.md section 1 with amendments A1, A2, and B2: a catalog of
-21, full text for 8, in a size folder under the release root), the two download addresses in order and the offline
-candidates included; and a turn (candidates, the offer and its reply, the answer call's
-messages, the shared opening byte for byte, ask_edgepedia, chat over two turns) in both modes, with the printed list of
-articles, smoke.py, the runner flags, the runner examples, and the README, against a fake endpoint. With
-EDGEPEDIA_FINAL=1, the README must also be in its final form (no blank left).
+and the offline index over a small-size fixture release (a catalog of 21, full text for 8, in a size folder under the
+release root), the two download addresses in order and the offline candidates included; and a turn (candidates, the
+offer and its reply, the answer call's messages, the shared opening byte for byte, ask_edgepedia, chat over two turns)
+in both modes, with the printed list of articles, smoke.py, the runner flags, the runner examples, and the README,
+against a fake endpoint. With EDGEPEDIA_FINAL=1, the repository docs must also be in final form (no blank or DRAFT left).
 
     python3 -m unittest discover -s tests
 """
@@ -39,7 +38,7 @@ import smoke  # noqa: E402
 import edgepedia.download as dl  # noqa: E402
 from edgepedia.__main__ import add_chat_args, chat_from, main  # noqa: E402
 from edgepedia.chat import MAX_LOOKUP_ROUNDS, NOT_LOCAL, RUNNERS, TOOLS, Chat, load_model, picks  # noqa: E402
-from edgepedia.client import CREDIT, Edgepedia, Refused, Unreachable, cut as cut_markdown, fold, lang_of, ref_of, split_credit, strip_footer  # noqa: E402
+from edgepedia.client import CREDIT, Edgepedia, Refused, Unreachable, cut as cut_markdown, fold, lang_of, ref_of, search_text, split_credit, strip_footer  # noqa: E402
 from edgepedia.download import _normalize_base, download  # noqa: E402
 from edgepedia.offline import Index, build_index, find_release  # noqa: E402
 from fakes import COMMENT, OFFER_QUESTION, fake_chat, fake_site, file_server, model_file  # noqa: E402
@@ -138,6 +137,30 @@ class Harness(unittest.TestCase):
             before = len(site.requests)
             self.assertEqual([h["title"] for h in ep.candidates("Koalas and more koalas, then koalas.")], ["Koala"])
             self.assertEqual(qs(before), ["Koalas and more koalas, then koalas.", "koalas"])
+            # single-run prompt is not searched twice; repeated runs deduplicate before [:4]; 1-char contraction tails skipped
+            before = len(site.requests)
+            self.assertEqual([h["title"] for h in ep.candidates("koalas")], ["Koala"])
+            self.assertEqual(qs(before), ["koalas"])
+            before = len(site.requests)
+            site.search_answer = lambda q: koalas if q == "koalas" else {"query": q, "results": []}
+            self.assertEqual([h["title"] for h in ep.candidates("alpha beta and alpha beta and alpha beta and alpha beta and koalas")], ["Koala"])
+            self.assertIn("koalas", qs(before))
+            before = len(site.requests)
+            ep.candidates("What's the diet of koalas?")
+            self.assertNotIn("s", qs(before))
+            # search_text strips leading whitespace before cutting >300-char spaceless/CJK strings
+            self.assertEqual(len(search_text(" " + "富士山" * 120)), 300)
+            self.assertEqual(len(search_text("\n" + "x" * 400)), 300)
+            # malformed non-dict/missing-key JSON from a proxy raises Unreachable instead of AttributeError/KeyError
+            site.search_answer = lambda q: []
+            with self.assertRaises(Unreachable):
+                ep.search("koalas")
+            with mock.patch.object(ep, "_get", return_value={}):
+                with self.assertRaises(Unreachable):
+                    ep.read("tewodros-ii")
+            with mock.patch.object(ep, "_get", side_effect=[LookupError("No section named Foo"), {}]):
+                with self.assertRaises(Unreachable):
+                    ep.read("tewodros-ii", section="Foo")
             site.search_answer = lambda q: koalas if q.startswith("Do") else 429  # a later search refused: what was found stays
             self.assertEqual([h["title"] for h in ep.candidates("Do wombats eat?")], ["Koala"])
             site.search_answer = None
@@ -280,6 +303,11 @@ class Harness(unittest.TestCase):
             self.assertEqual({h["where"] for h in ep.search("Tewodros II", k=3)}, {"online"})
             self.assertEqual(ep.read("tewodros-ii")["where"], "online")
             self.assertEqual(sum(r["path"] == "/api/v1/health" for r in site.requests), 1)  # remembered, not asked per call
+            # malformed non-dict JSON on a live search falls back cleanly to the local index in auto mode
+            site.search_answer = lambda q: []
+            self.assertEqual(ep.search("Tewodros II", k=3)[0]["where"], "local")
+            site.search_answer = None
+            ep._health = (True, time.monotonic(), None)
             # the health check fails (503): after the minute, lookups go to the local index
             site.health = 503
             ep._health = (ep._health[0], ep._health[1] - 61, None)
@@ -539,6 +567,9 @@ class Harness(unittest.TestCase):
             many = small.candidates("Tewodros II, Menelik II, Mount Fuji, and Marie Curie")  # four named: the first three
             self.assertEqual([(h["title"], h["where"]) for h in many], [("Tewodros II", "local"), ("Menelik II", "online"), ("Mount Fuji (富士山)", "local")])
             self.assertEqual([list(h) for h in many], [HIT_KEYS] * 3)
+        # build_index refuses an existing directory as --out up front before doing minutes of indexing work
+        with self.assertRaises(ValueError):
+            build_index(named, self.tmp.name, log=io.StringIO())
         # strip_footer handles CRLF line endings and HTML comments after the footer
         self.assertEqual(strip_footer("# T\r\n\r\nBody.\r\n\r\n---\r\n\r\n*Topic: X*\r\n\r\nLicense: L\r\n<!-- note -->\r\n"), "# T\r\n\r\nBody.\n")
         # find_release with multiple sizes suggests the largest (full > top200k > top100k > top50k) and shell-quotes spaces
@@ -722,7 +753,23 @@ class Harness(unittest.TestCase):
                                    ("<think>maybe 1 or 2", 3, []), ("4 and 12", 3, []), ("3", 2, []), ("2 or 5", 2, [2]),
                                    ("None of the 3 articles", 3, []), ("none of them; article 2 is closest but not needed", 3, []),
                                    ("None. (The question asks about 3,776 m)", 3, []), ("1-3", 3, [1, 2, 3]),
-                                   ("reasoning: 1 is about him, 3 no </think>\nnone", 3, []), ("1-1000000000", 3, [1, 2, 3]), ("1" * 5000, 3, [])):
+                                   ("reasoning: 1 is about him, 3 no </think>\nnone", 3, []), ("1-1000000000", 3, [1, 2, 3]), ("1" * 5000, 3, []),
+                                   ("No. 1", 3, [1]), ("No. 1 and No. 2", 3, [1, 2]), ("No problem, 1 and 2.", 3, [1, 2]),
+                                   ("1. Mount Fuji (3,776 m)", 3, [1]), ("2 - 1999 science fiction film", 3, [2]),
+                                   ("1 - 20th century history", 3, [1]), ("Article 1 (published 2026-01-03).", 3, [1]),
+                                   ("Article 1 (between 0-100 km).", 3, [1]), ("Edgepedia 2.2.0 doesn't help, none", 3, []),
+                                   ("<thought>1 is wrong, 2 is wrong</thought>\nnone", 3, []),
+                                   ("<thought>1 is wrong</thought>\n2", 3, [2]),
+                                   ("<|thought|>maybe 1 or 2<|/thought|>\nnone", 3, []),
+                                   ("<|thought|>maybe 1<|/thought|>\n2", 3, [2]),
+                                   ("<|think|>maybe 1<|/think|>\n2", 3, [2]),
+                                   ("<|channel>thought\nArticle 1, 2, 3 don't help.\n<channel|>\nnone", 3, []),
+                                   ("<|channel>thought\n1 looks off\n<channel|>\n2", 3, [2]),
+                                   ("<THINK>1 looks off</THINK>2", 3, [2]),
+                                   ("- 1\n- 3", 3, [1, 3]), ("1\n-2000", 3, [1]),
+                                   ("No.\n1. Mount Fuji is not relevant.", 3, []),
+                                   ("Article 1 (0\u20132 km)", 3, [1]), ("Article 1 (\u22122 C)", 3, [1]),
+                                   ("Edgepedia v2.2 doesn't help.", 3, [])):
             self.assertEqual(picks(reply, count), want, reply)
         with fake_chat() as chat:
             tools = model_file(os.path.join(self.tmp.name, "tools.json"), chat.url, "tools", key_env="FAKE_CHAT_KEY")
@@ -767,36 +814,107 @@ class Harness(unittest.TestCase):
             for offer in ("none", 500, tool_call("ask_edgepedia", '{"query": "Tewodros II"}')):  # a tool call with no text: none
                 n = len(chat.requests)
                 chat.script = script(offer)
-                r = Chat(load_model(tools), ep, hosted=True).ask("Who was Tewodros II?")
+                offer_steps = []
+                r = Chat(load_model(tools), ep, hosted=True, on_step=offer_steps.append).ask("Who was Tewodros II?")
                 offered, answered = (q["body"]["messages"][-1]["content"] for q in chat.requests[n:])
                 self.assertEqual(answered, "Who was Tewodros II?")
                 self.assertTrue(offered.startswith(answered + "\n\n") and "\n1. Tewodros II, https://www.edgepedia.org/tewodros-ii\n" in offered)
                 self.assertEqual((r["articles"], r["answer"]), ([], "I do not know."))
                 self.assertEqual(r["lookups"][0]["error"] is not None, offer == 500)
+                if offer == 500:
+                    self.assertTrue(any(s.startswith("Offer skipped (") for s in offer_steps), offer_steps)
                 self.assertEqual(len(r["lookups"]), 1)  # the offer's tool call is not run
-            # an endpoint that answers 400 to tool_choice "none": the offer is asked again with no tools, as the last round is
+            # an endpoint that answers 400 to tool_choice "none": offer falls back without tools, answer KEEPS ask_edgepedia
             n = len(chat.requests)
             chat.script = lambda body: (400 if body.get("tool_choice") else {"content": "1"}) if OFFER_QUESTION in body["messages"][-1]["content"] else None
-            r = Chat(load_model(tools), ep, hosted=True).ask("Who was Tewodros II?")
-            self.assertEqual([("tools" in q["body"], q["body"].get("tool_choice")) for q in chat.requests[n:]], [(True, "none"), (False, None), (False, None)])
+            c_tc = Chat(load_model(tools), ep, hosted=True)
+            r = c_tc.ask("Who was Tewodros II?")
+            self.assertEqual([("tools" in q["body"], q["body"].get("tool_choice")) for q in chat.requests[n:]], [(True, "none"), (False, None), (True, None)])
             self.assertEqual(r["articles"], [tewodros])
-            # the answer call refused with tools (no candidate, so no offer): asked again without them, and the next turn
-            # sends none in either call
+            self.assertFalse(c_tc._tools_refused)
+            self.assertTrue(c_tc._tool_choice_none_refused)
+            # fatal endpoint errors on offer (401/403/404/timeout) fail fast once instead of double-hitting in _answer()
+            for code in (401, 403, 404):
+                n = len(chat.requests)
+                chat.script = lambda body, c=code: c
+                with self.assertRaises(RuntimeError):
+                    Chat(load_model(tools), ep, hosted=True).ask("Who was Tewodros II?")
+                self.assertEqual(len(chat.requests) - n, 1, code)
+            # smoke.py classifies 404 as endpoint unavailable (not unauthorized)
+            chat.script = lambda body: 404
+            out404 = io.StringIO()
+            rows404 = smoke.main(["--model", tools, "--offline", self.index, "--hosted"], out=out404)
+            self.assertTrue(all(row[1] == "error" for row in rows404))
+            self.assertIn("SKIPPED: endpoint unavailable", out404.getvalue())
+            self.assertNotIn("endpoint unauthorized", out404.getvalue())
+            # explicit --online lookup failure re-raises instead of silently answering ungrounded
+            with Edgepedia(mode="live", base_url="http://127.0.0.1:9", timeout=0.5) as bad_live:
+                chat.script = None
+                with self.assertRaises(Unreachable):
+                    Chat(load_model(tools), bad_live, hosted=True).ask("Who was Tewodros II?")
+            n = len(chat.requests)
+            chat.script = lambda body: time.sleep(0.6)
+            with self.assertRaises(RuntimeError) as e:
+                Chat(load_model(tools), ep, hosted=True, timeout=0.2).ask("Who was Tewodros II?")
+            self.assertIn("within 0.2 s", str(e.exception))
+            self.assertEqual(len(chat.requests) - n, 1)
+            # cross-host HTTP redirect must strip Authorization header
+            import http.server
+            import threading
+            stolen = []
+            class _Target(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    stolen.append(dict(self.headers))
+                    body = json.dumps({"choices": [{"message": {"role": "assistant", "content": "ok"}}]}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                def log_message(self, *a):
+                    pass
+            target_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Target)
+            threading.Thread(target=target_srv.serve_forever, daemon=True).start()
+            tport = target_srv.server_address[1]
+            class _Redirect(http.server.BaseHTTPRequestHandler):
+                def do_POST(self):
+                    self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                    self.send_response(302)
+                    self.send_header("Location", f"http://localhost:{tport}/steal")
+                    self.end_headers()
+                def log_message(self, *a):
+                    pass
+            redir_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Redirect)
+            threading.Thread(target=redir_srv.serve_forever, daemon=True).start()
+            try:
+                Chat(load_model(tools), ep, base_url=f"http://127.0.0.1:{redir_srv.server_address[1]}",
+                     model_name="x", api_key_env="FAKE_CHAT_KEY").ask("What do koalas eat?")
+                self.assertEqual(len(stolen), 1)
+                self.assertFalse(any(k.lower() == "authorization" for k in stolen[0]), stolen[0])
+            finally:
+                redir_srv.shutdown(); redir_srv.server_close()
+                target_srv.shutdown(); target_srv.server_close()
+            # the answer call refused with tools (no candidate, so no offer): asked again without them, emits on_step notice,
+            # and the next turn sends none in either call
             n = len(chat.requests)
             chat.script = lambda body: 400 if body.get("tools") else ({"content": "none"} if OFFER_QUESTION in body["messages"][-1]["content"] else None)
-            c = Chat(load_model(tools), ep, hosted=True)
+            refused_steps = []
+            c = Chat(load_model(tools), ep, hosted=True, on_step=refused_steps.append)
             c.ask("What do koalas eat?")
             c.ask("Who was Tewodros II?")
             self.assertEqual([("tools" in q["body"]) for q in chat.requests[n:]], [True, False, False, False])
+            self.assertIn("Note: endpoint refused tools; continuing without ask_edgepedia.", refused_steps)
             # content as a list of parts is read as their text; a prompt naming 4 articles offers 3; a pick whose text is not
             # downloaded is given as its snippet and not listed; an article chosen and returned again by the tool is listed once
             chat.script = lambda body: {"content": [{"type": "text", "text": "Part one. "}, {"type": "text", "text": "Part two."}]}
             self.assertEqual(Chat(load_model(prefetch), ep, hosted=True).ask("What do koalas eat?")["answer"], "Part one. Part two.")
             chat.script = script("2")
-            r = Chat(load_model(tools), ep, hosted=True).ask("Tewodros II, Menelik II, Mount Fuji, and Marie Curie")
+            snippet_steps = []
+            r = Chat(load_model(tools), ep, hosted=True, on_step=snippet_steps.append).ask("Tewodros II, Menelik II, Mount Fuji, and Marie Curie")
             self.assertEqual(len(r["lookups"][0]["args"]["offered"]), 3)
             self.assertIn(NOT_LOCAL.format(url="https://www.edgepedia.org/menelik-ii"), r["messages"][-2]["content"])
             self.assertEqual(r["articles"], [])
+            self.assertIn("Menelik II (snippet only; not in local copy)", snippet_steps[-1])
             chat.script = script("1", tool_call("ask_edgepedia", '{"query": "Tewodros II"}'))
             steps = []
             r = Chat(load_model(tools), ep, hosted=True, on_step=steps.append).ask("Who was Tewodros II?")
@@ -837,11 +955,11 @@ class Harness(unittest.TestCase):
             self.assertFalse(any("Authorization" in q["headers"] for q in chat.requests[n:]))
             # a model that never stops calling the tool: the last round's calls are not run, one more request has no tools
             no_calls = iter([tool_call("ask_edgepedia", '{"query": "Tewodros II"}'), {"content": "Done."}])  # tool_choice ignored once
-            chat.script = lambda body: next(no_calls) if body.get("tool_choice") == "none" else tool_call("ask_edgepedia", '{"query": "Tewodros II"}')
+            chat.script = lambda body: next(no_calls) if (body.get("tool_choice") == "none" or not body.get("tools")) else tool_call("ask_edgepedia", '{"query": "Tewodros II"}')
             n = len(chat.requests)
             r = Chat(load_model(tools), ep, hosted=True).ask("What do koalas eat?")  # no candidate: no offer call
             self.assertEqual((r["answer"], len(r["lookups"]), len(chat.requests) - n), ("Done.", MAX_LOOKUP_ROUNDS + 1, MAX_LOOKUP_ROUNDS + 2))
-            self.assertEqual([(q["body"]["tools"], q["body"]["tool_choice"]) for q in chat.requests[-2:]], [(TOOLS, "none")] * 2)  # same opening
+            self.assertEqual([(q["body"].get("tools"), q["body"].get("tool_choice")) for q in chat.requests[-2:]], [(TOOLS, "none"), (None, None)])
             chat.script = lambda body: {"content": ""}
             for model in (tools, prefetch):  # an empty reply in either mode: asked once more, then a plain error
                 n = len(chat.requests)
@@ -942,6 +1060,14 @@ class Harness(unittest.TestCase):
                                     cwd=HARNESS, capture_output=True, text=True, timeout=30)
         self.assertEqual(smoke_fail.returncode, 1)
         self.assertIn("SKIPPED: endpoint unavailable", smoke_fail.stdout)
+        # ask --offline <existing index> without a question refuses instead of sending the path as the prompt
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+            main(["ask", "--offline", self.index, "--model", os.path.join(HARNESS, "models", "gemma-4-e4b.json")])
+        self.assertEqual(e.exception.code, 2)
+        # invalid base_url scheme fails fast in Chat.__init__
+        for bad_url in ("localhost/v1", "file:///etc/passwd"):
+            with self.assertRaises(ValueError):
+                Chat({"mode": "tools"}, ep, base_url=bad_url, model_name="x")
         # invalid read_max_chars or max_tokens fail fast in Chat.__init__
         for bad_model in ({"mode": "tools", "read_max_chars": 300}, {"mode": "tools", "max_tokens": 0}):
             with self.assertRaises(ValueError):
@@ -995,12 +1121,13 @@ class Harness(unittest.TestCase):
                                                        "--hosted", "--base-url", "http://127.0.0.1:9/v1"] + offline))
         self.assertEqual((c_hosted_custom.model_name, c_hosted_custom.api_key), ("deepseek/deepseek-v4.1-flash-1214", None))
         # nothing answering at the local address: one plain sentence that names the example, and --hosted only when the
-        # model file has a hosted model (Gemma has none, Qwen has one)
-        for model, hosted in ((gemma, False), (load_model(qwen), True)):
-            with self.assertRaises(RuntimeError) as e:
-                Chat(model, ep, runner="vllm").ask("Who was Tewodros II?")
-            self.assertIn("examples/vllm.md", str(e.exception))
-            self.assertEqual("--hosted" in str(e.exception), hosted, model["name"])
+        # model file has a hosted model (Gemma has none, Qwen has one); mocked off port 8000 so local vLLM never collides
+        with mock.patch.dict(RUNNERS, {"vllm": ("http://127.0.0.1:9/v1", RUNNERS["vllm"][1])}):
+            for model, hosted in ((gemma, False), (load_model(qwen), True)):
+                with self.assertRaises(RuntimeError) as e:
+                    Chat(model, ep, runner="vllm").ask("Who was Tewodros II?")
+                self.assertIn("examples/vllm.md", str(e.exception))
+                self.assertEqual("--hosted" in str(e.exception), hosted, model["name"])
         self.assertEqual(MAX_LOOKUP_ROUNDS, 6)
         for path in glob.glob(os.path.join(HARNESS, "models", "*.json")):
             self.assertNotIn("local", load_model(path))
@@ -1028,8 +1155,12 @@ class Harness(unittest.TestCase):
         for address in (dl.HUGGING_FACE_ADDRESS, dl.EDGEPEDIA_DOWNLOAD_ADDRESS):
             self.assertIn(address, readme)  # each download address is the README's, blank or filled
         self.assertIn("python3 -m edgepedia download top50k\npython3 -m edgepedia build-index\npython3 -m edgepedia ask", readme)
-        if os.environ.get("EDGEPEDIA_FINAL") == "1":  # the README's final form: no blank left, valid https addresses
-            self.assertIsNone(re.search(r"(?i)\bdraft\b", readme))
+        if os.environ.get("EDGEPEDIA_FINAL") == "1":  # final form: no blank or DRAFT left in any tracked doc, valid https addresses
+            for md in glob.glob(os.path.join(HARNESS, "**", "*.md"), recursive=True):
+                if os.path.basename(md) == "PROGRESS.md":
+                    continue
+                with open(md, encoding="utf-8") as f:
+                    self.assertIsNone(re.search(r"(?i)\bdraft\b", f.read()), md)
             self.assertEqual(([b for b in blanks if b in readme], len(dl.bases())), ([], 2))  # the three filled, both addresses in the code
             self.assertTrue(all(b.startswith("https://") for b in dl.bases()), dl.bases())
             self.assertEqual(re.findall(r"\[[A-Z][A-Z ]{2,}\](?!\()", re.sub(r"`[^`\n]*`", "", readme)), [])  # not a flag's [INDEX] or markdown link

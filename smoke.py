@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from edgepedia.__main__ import add_chat_args, chat_from, run  # noqa: E402
+from edgepedia.chat import is_fatal_endpoint_error  # noqa: E402
 
 QUESTIONS = [
     "When was the Treaty of Amiens signed?",
@@ -54,18 +55,8 @@ def show(r, out):
             print(f"  [{m['role']}] {m.get('content') or ''}", file=out)
 
 
-FATAL_PREFIXES = (
-    "Nothing answers at ",
-    "the model endpoint answered 401:",
-    "the model endpoint answered 403:",
-)
-
-
 def _is_fatal_endpoint_error(err):
-    if not isinstance(err, RuntimeError):
-        return False
-    msg = str(err)
-    return msg.startswith(FATAL_PREFIXES) or (msg.startswith("the model endpoint at ") and " cannot be reached:" in msg)
+    return is_fatal_endpoint_error(err)
 
 
 def main(argv=None, out=sys.stdout):
@@ -85,7 +76,7 @@ def main(argv=None, out=sys.stdout):
                 print(f"  ERROR {type(e).__name__}: {e}", file=out)
                 rows.append((i, "error", "error"))
                 if _is_fatal_endpoint_error(e):
-                    why = "endpoint unauthorized" if str(e).startswith("the model endpoint answered 40") else "endpoint unavailable"
+                    why = "endpoint unauthorized" if str(e).startswith(("the model endpoint answered 401:", "the model endpoint answered 403:")) else "endpoint unavailable"
                     for j, rem_q in enumerate(QUESTIONS[i:], i + 1):
                         print(f"\n=== Q{j}. {rem_q}", file=out)
                         print(f"  SKIPPED: {why}", file=out)

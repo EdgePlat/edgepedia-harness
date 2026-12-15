@@ -1,6 +1,6 @@
 # Edgepedia harness
 
-A small Python program that lets a chat model answer from Edgepedia: it finds the Edgepedia articles a question names, lets the model choose which to read in full, and after the answer prints the address of each article the model chose or was given in full. Python 3.9 or later, standard library only.
+A small Python program that lets a chat model answer from Edgepedia: it finds the Edgepedia articles a question names, lets the model choose which to read in full, and after the answer prints the address of each article given to the model in full. Python 3.9 or later, standard library only.
 
 Download the Edgepedia 2.2.0 corpus (English, four sizes):
 
@@ -31,7 +31,7 @@ Or keep a conversation going, one question per line, with `python3 -m edgepedia 
 
 Lookups work before anything is downloaded: they go to www.edgepedia.org. To look things up without the internet, download a corpus size and build the local index (below).
 
-The model runs on this machine by default: llama.cpp at `http://127.0.0.1:8080/v1`. `--runner` picks another runner (a program that serves a model on this machine), and `--hosted` calls the model file's hosted endpoint instead. When nothing answers at the local address, the harness says so and names [examples/llama-cpp.md](examples/llama-cpp.md). Ollama and LM Studio need their context window raised as their example files say: their default of 4,096 tokens is too small for an article.
+The model runs on this machine by default: llama.cpp at `http://127.0.0.1:8080/v1`. `--runner` picks another runner (a program that serves a model on this machine), and `--hosted` calls the model file's hosted endpoint instead. When nothing answers at the local address, the harness says so and names [examples/llama-cpp.md](examples/llama-cpp.md). Ollama and LM Studio need their context window raised as their example files say: their default of 4,096 tokens is too small for the up to three full articles the harness puts ahead of a question.
 
 ## How a question is answered
 
@@ -41,7 +41,7 @@ Each question takes up to two calls to the model, plus one for each `ask_edgeped
 2. If it finds any, it shows the model their titles, addresses, and snippets after the question, and asks which of them, read in full, would help.
 3. It then asks the question again from the same starting point, with the articles the model chose placed in full ahead of it, or with the question alone if it chose none or none were found. This reply is the answer.
 4. In `"mode": "tools"`, that second call also offers the model one tool, `ask_edgepedia`, which takes a subject's name or a short question and returns the best-matching article in full and the titles of up to two more. In `"mode": "prefetch"`, for a model or endpoint without tool calling, it offers none.
-5. After the answer, the program prints "Edgepedia articles:" and the address of each article the model chose or `ask_edgepedia` returned.
+5. After the answer, the program prints "Edgepedia articles:" and the address of each article given to the model in full (chosen from the offer or returned by `ask_edgepedia`; offline articles whose full text is not in the downloaded size are given as snippets and are not listed).
 
 The conversation kept between questions in `chat` holds only your questions and the model's answers, never the articles, so every call starts with the same messages and a local runner such as llama.cpp can reuse its cached work on them.
 
@@ -55,7 +55,7 @@ Online, www.edgepedia.org receives each prompt and each lookup the model makes (
 
 ## Languages
 
-The live API serves 31 languages. English, Arabic (`ar`), and Hindi (`hi`) hold all 521,111 articles, and Simplified Chinese (`zh`) holds nearly all of them; Spanish (`es`) has over 42,000 articles and is growing; and 26 additional languages are rolling out with a small initial set live today: French (`fr`), Bengali (`bn`), Portuguese (`pt`), Indonesian (`id`), Urdu (`ur`), Russian (`ru`), German (`de`), Japanese (`ja`), Punjabi (`pa`), Marathi (`mr`), Vietnamese (`vi`), Telugu (`te`), Turkish (`tr`), Filipino (`tl`), Tamil (`ta`), Persian (`fa`), Korean (`ko`), Thai (`th`), Italian (`it`), Gujarati (`gu`), Kannada (`kn`), Burmese (`my`), Polish (`pl`), Ukrainian (`uk`), Odia (`or`), and Malayalam (`ml`). Any article not yet translated comes back in English. The model passes the user's language on each lookup; `--lang` sets the language for a run when the model names none. Offline, the corpus is English.
+The live API serves 31 languages. English, Arabic (`ar`), and Hindi (`hi`) hold all 521,111 articles, and Simplified Chinese (`zh`) holds nearly all of them; Spanish (`es`) has over 42,000 articles and is growing; and 26 additional languages are rolling out with a small initial set live today: French (`fr`), Bengali (`bn`), Portuguese (`pt`), Indonesian (`id`), Urdu (`ur`), Russian (`ru`), German (`de`), Japanese (`ja`), Punjabi (`pa`), Marathi (`mr`), Vietnamese (`vi`), Telugu (`te`), Turkish (`tr`), Filipino (`tl`), Tamil (`ta`), Persian (`fa`), Korean (`ko`), Thai (`th`), Italian (`it`), Gujarati (`gu`), Kannada (`kn`), Burmese (`my`), Polish (`pl`), Ukrainian (`uk`), Odia (`or`), and Malayalam (`ml`). Any article not yet translated comes back in English. Pass `--lang` (such as `--lang zh` for Simplified Chinese or `--lang ar` for Arabic) to set the language for the automatic offer and as the default when `ask_edgepedia` does not specify one; in `"mode": "tools"`, the model can also pass a language code on each `ask_edgepedia` call. Offline, the corpus is English.
 
 ## The corpus
 
@@ -84,7 +84,7 @@ On two CPU cores with under 700 MiB of memory, building the index took 1.6 minut
 
 ## Commands
 
-Ask one question (`python3 -m edgepedia ask`), keep a conversation (`python3 -m edgepedia chat`, one question per line until the end of input), or ask a short fixed list and print each transcript, whether the model chose or was given an article, and whether it came from the offer or from `ask_edgepedia` (`python3 smoke.py`; all three take the same flags):
+Ask one question (`python3 -m edgepedia ask`), keep a conversation (`python3 -m edgepedia chat`, one question per line until the end of input), or ask a short fixed list and print each transcript, whether an article was given to the model in full, and whether it came from the offer or from `ask_edgepedia` (`python3 smoke.py`; all three take the same flags):
 
 ```
 python3 smoke.py --model models/gemma-4-e4b.json
@@ -92,17 +92,17 @@ python3 smoke.py --model models/gemma-4-e4b.json
 
 | Flag | What it does |
 |---|---|
-| `--model FILE` | a model file in `models/` (optional when both `--base-url` and `--model-name` are passed) |
+| `--model FILE` | a model file in `models/` (optional when `--model-name` is passed, with `--runner` or `--base-url`) |
 | `--online` / `--offline [INDEX]` | force the live API or the local index (default: auto) |
 | `--index PATH` | the local index (default `~/edgepedia/index.sqlite`) |
-| `--lang CODE` | the language for the run when the model names none |
+| `--lang CODE` | the language for the automatic offer and default for `ask_edgepedia` when it names none (default `en`, English) |
 | `--runner NAME` | the local runner, at its usual address: `llama.cpp` (port 8080, the default), `ollama` (11434), `lm-studio` (1234), `vllm` (8000), or `mlx` (8080) |
 | `--hosted` | the model file's hosted endpoint (OpenRouter) instead of a local runner |
 | `--base-url URL --model-name NAME` | any OpenAI-style endpoint, without editing a model file |
 | `--api-key-env NAME` | the environment variable that holds the `--base-url` endpoint's key |
 | `--timeout SECONDS` | how long to wait for each model reply (default 600; a local runner may take minutes to load a model) |
 
-To use a model that is not one of the five, leave out `--model` and pass `--base-url` and `--model-name` (and `--api-key-env` if the endpoint needs a key); it runs in tools mode with the model files' limits.
+To use a model that is not one of the five, leave out `--model` and pass `--model-name` with either `--runner` (for a local runner at its usual address) or `--base-url` (and `--api-key-env` if the endpoint needs a key); it runs in tools mode with the model files' limits.
 
 The model's name for each runner comes from the model file: `weights.gguf` for llama.cpp, `weights.huggingface` for vLLM, and `runners.ollama`, `runners.lm_studio`, or `runners.mlx` for the others.
 
@@ -126,7 +126,7 @@ Each file in `models/` names the model's weights on Hugging Face and each runner
 | `qwen-4-35b.json` | `Qwen/Qwen4-35B-A3B` | `ggml-org/Qwen4-35B-A3B-GGUF` | `qwen4:35b-a3b` | `qwen/qwen4-35b-a3b` | `mlx-community/Qwen4-35B-A3B-4bit` | `qwen/qwen4-35b-a3b` |
 | `gemma-4-e4b.json` | `google/gemma-4-E4B-it` | `ggml-org/gemma-4-E4B-it-GGUF` | `gemma4:e4b` | `google/gemma-4-e4b` | `mlx-community/gemma-4-e4b-it-4bit` | null |
 
-Every model gets the same system prompt, `prompts/system.md`; the offer's words are `prompts/offer.md`, and the line above the chosen articles is `prompts/articles.md`. `"mode"` decides only whether the answer call offers `ask_edgepedia` (`"tools"`) or no tool (`"prefetch"`).
+Every model gets the same system prompt, `prompts/system.md` (which mentions `ask_edgepedia` in both modes); the offer's words are `prompts/offer.md`, and the line above the chosen articles is `prompts/articles.md`. `"mode"` decides only whether the answer call offers `ask_edgepedia` (`"tools"`) or no tool (`"prefetch"`).
 
 ## In Python
 

@@ -13,9 +13,48 @@ import os
 import re
 import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .client import CREDIT, LANG_RE, SITE, USER_AGENT
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Strip Authorization when a redirect crosses scheme or host:port."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is None:
+            return None
+        old = urllib.parse.urlsplit(req.full_url)
+        new = urllib.parse.urlsplit(new_req.full_url)
+        if (old.scheme.lower(), old.netloc.lower()) != (new.scheme.lower(), new.netloc.lower()):
+            for hdrs in (new_req.headers, new_req.unredirected_hdrs):
+                for key in list(hdrs):
+                    if key.lower() == "authorization":
+                        hdrs.pop(key, None)
+        return new_req
+
+
+_OPENER = urllib.request.build_opener(_SafeRedirectHandler())
+
+FATAL_ENDPOINT_PREFIXES = (
+    "Nothing answers at ",
+    "the model endpoint answered 401:",
+    "the model endpoint answered 403:",
+    "the model endpoint answered 404:",
+)
+
+
+def is_fatal_endpoint_error(err, include_timeout=False):
+    if not isinstance(err, RuntimeError):
+        return False
+    msg = str(err)
+    if msg.startswith(FATAL_ENDPOINT_PREFIXES):
+        return True
+    if msg.startswith("the model endpoint at ") and " cannot be reached:" in msg:
+        return True
+    return include_timeout and msg.startswith("No reply from the model at ")
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROMPTS = os.path.join(HERE, "prompts")
@@ -68,16 +107,27 @@ def _prompt(name):
 
 def picks(reply, count):
     """The article numbers a reply to the offer names, in the order offered, each once: the numbers 1 to count in its
-    visible text, which is what follows the last </think> (a template may put the opening tag in the prompt), with an
-    unclosed <think> part dropped; "1-3" is 1, 2, and 3. A reply whose first word is "none" or "no", with no number,
-    or empty: []."""
-    text = re.sub(r"<think>.*", "", (reply or "").rsplit("</think>", 1)[-1], flags=re.S)
-    if re.match(r"\W*(?:none|no)\b", text, re.I):
+    visible text, which is what follows the last closing think/thought tag (with an unclosed thinking block dropped);
+    "1-3" is 1, 2, and 3. A reply whose first word is "none" or "no" (other than "No. 1" or "No problem"), with no
+    number, or empty: []."""
+    text = re.split(r"<\|?/\|?(?:think|thought)\|?>|<channel\|>", reply or "", flags=re.I)[-1]
+    text = re.sub(r"(?:<\|?(?:think|thought)\|?>|<\|channel>thought\b).*", "", text, flags=re.I | re.S)
+    if re.match(r"\W*(?:none\b|no\b(?![ \t]*\.?[ \t]*\d|[ \t]+problem\b))", text, re.I):
         return []
+    cleaned = re.sub(r"\b\d{1,3}(?:,\d{3})+\b|\d+(?:\.\d+)+\b|\b\d{4}-\d{1,2}-\d{1,2}\b", " ", text)
     named = set()
-    for low, high in re.findall(r"(?<!\d)(\d{1,6})(?:\s*[-\u2013]\s*(\d+))?(?!\d)", text):  # a longer run is no pick
-        top = count if len(high) > 6 else int(high or low)  # a range's end past 6 digits is the last one offered
-        named.update(range(max(int(low), 1), min(top, count) + 1))  # clipped to 1..count first
+    for low, sep, high in re.findall(r"(?<![\w\u2013\u2212-])([1-9]\d{0,5})([ \t]*[-\u2013][ \t]*(\d+)(?!\w))?(?!\w)", cleaned):
+        lo = int(low)
+        if not high:
+            if 1 <= lo <= count:
+                named.add(lo)
+            continue
+        hi = count if len(high) > 6 else int(high)  # a range's end past 6 digits is the last one offered
+        if (" " in sep or "\t" in sep) and hi > count:  # separator dash before a year/number (e.g. "2 - 1999")
+            if 1 <= lo <= count:
+                named.add(lo)
+            continue
+        named.update(range(lo, min(hi, count) + 1))  # clipped to 1..count first
     return sorted(named)
 
 
@@ -123,7 +173,8 @@ class Chat:
         self.timeout = timeout
         self.runner = None
         self._last_finish_reason = None
-        self._tools_refused = False  # the endpoint answered 400 to the tool list and then answered without it
+        self._tools_refused = False  # the endpoint answered 400 to the tool list on an answer call
+        self._tool_choice_none_refused = False  # the endpoint answered 400 to tool_choice "none" only
         self.on_step = on_step
         label = model.get("name") or model_name or "model"
         if hosted:
@@ -145,6 +196,8 @@ class Chat:
         base = base_url or side.get("base_url")
         if not base:
             raise ValueError(f"{label}: the model file names no {where} base_url; pass --base-url")
+        if not re.match(r"^https?://", base, re.I):
+            raise ValueError(f"base_url must start with https:// or http://, not {base!r}")
         self.base_url = base.rstrip("/")
         self.model_name = name
         key_env = api_key_env or (None if base_url else side.get("api_key_env"))
@@ -169,9 +222,10 @@ class Chat:
 
     def ask(self, prompt):
         """One turn of the conversation. Returns {"answer", "articles", "lookups", "messages"}: articles is the harness's
-        own list of the addresses of the chosen articles and of any article ask_edgepedia returned in full, in order,
-        each once; lookups holds the offer ({"tool": "offer", "args": {"offered": [addresses]}, "urls": the chosen})
-        and each ask_edgepedia call; messages is what the answer call sent, with the answer at the end."""
+        own list of the addresses of the chosen articles whose full text was given to the model and of any article
+        ask_edgepedia returned in full, in order, each once; lookups holds the offer ({"tool": "offer",
+        "args": {"offered": [addresses]}, "urls": the chosen}) and each ask_edgepedia call; messages is what the answer
+        call sent, with the answer at the end."""
         lookups = []
         chosen = self._choose(prompt, lookups)
         if chosen:
@@ -196,16 +250,26 @@ class Chat:
         lookups.append(entry)
         try:
             found = self.ep.candidates(prompt, k=CANDIDATES, lang=self.lang)[:CANDIDATES]
-            entry["args"]["offered"] = [h["url"] for h in found]
-            self._step("Edgepedia offered: " + (", ".join(h["title"] for h in found) or "none"))
-            if not found:
-                entry["ok"] = True
-                return []
-            listing = "\n\n".join(f"{i}. {h['title']}, {h['url']}\n{h['snippet']}" for i, h in enumerate(found, 1))
-            offer = {"role": "user", "content": prompt + "\n\n" + self.offer.replace("{articles}", listing)}
-            reply = self._no_calls(self.history + [offer]).get("content")  # a tool call with no text reads as none
-        except Exception as e:  # no candidates or no reply: the answer is asked with the prompt alone
+        except Exception as e:
+            if getattr(self.ep, "mode", None) in ("live", "offline"):
+                raise
             entry["error"] = str(e) or type(e).__name__
+            self._step(f"Edgepedia lookup failed ({entry['error']}); answering without preloaded articles.")
+            return []
+        entry["args"]["offered"] = [h["url"] for h in found]
+        self._step("Edgepedia offered: " + (", ".join(h["title"] for h in found) or "none"))
+        if not found:
+            entry["ok"] = True
+            return []
+        listing = "\n\n".join(f"{i}. {h['title']}, {h['url']}\n{h['snippet']}" for i, h in enumerate(found, 1))
+        offer = {"role": "user", "content": prompt + "\n\n" + self.offer.replace("{articles}", listing)}
+        try:
+            reply = self._no_calls(self.history + [offer]).get("content")  # a tool call with no text reads as none
+        except Exception as e:
+            if is_fatal_endpoint_error(e, include_timeout=True):
+                raise
+            entry["error"] = str(e) or type(e).__name__
+            self._step(f"Offer skipped ({entry['error']}); answering without preloaded articles.")
             return []
         entry["ok"] = True
         chosen = []
@@ -218,7 +282,8 @@ class Chat:
             chosen.append(a)
             if a["markdown"] is not None:  # listed only when its text was given to the model, not its snippet alone
                 entry["urls"].append(a["url"])
-        self._step("The model chose: " + (", ".join(a["title"] for a in chosen) or "none"))
+        labels = [a["title"] if a["markdown"] is not None else f"{a['title']} (snippet only; not in local copy)" for a in chosen]
+        self._step("The model chose: " + (", ".join(labels) or "none"))
         return chosen
 
     def _answer(self, messages, lookups):
@@ -260,7 +325,7 @@ class Chat:
                     result = self._lookup(lookups, fn.get("name"), args)
                 messages.append({"role": "tool", "tool_call_id": cid, "content": json.dumps(result, ensure_ascii=False)})
         if forced_retry or not (message.get("content") or "").strip():  # no answer: once more, with no tool called
-            message = self._no_calls(messages)
+            message = self._post(messages, False) if forced_retry else self._no_calls(messages)
             if not (message.get("content") or "").strip():
                 note = " (the reply hit max_tokens, likely while reasoning)" if self._last_finish_reason == "length" else ""
                 raise RuntimeError(f"the model at {self.base_url} gave no answer after {len(lookups) - 1} lookups{note}")
@@ -304,13 +369,14 @@ class Chat:
             self._step(f"The model looked up: nothing found for: {args.get('query') or ''}")
             return {"error": entry["error"]}
         entry["ok"] = True
-        self._step(f"The model looked up: {result['title']}")
+        label = result["title"] if result.get("markdown") is not None else f"{result['title']} (snippet only; not in local copy)"
+        self._step(f"The model looked up: {label}")
         return result
 
     def _complete(self, messages, tools, final=False):
-        """One chat completion. An endpoint that answers 400 to the tool list is asked again without it; when that
-        answers, the tool list stays off for the rest of the conversation, in every call alike."""
-        if not tools or self._tools_refused:
+        """One chat completion. An endpoint that answers 400 to tool_choice "none" drops tools only on final/offer calls;
+        one that answers 400 to tools on an answer call keeps tools off for the rest of the conversation."""
+        if not tools or self._tools_refused or (final and self._tool_choice_none_refused):
             return self._post(messages, False)
         try:
             return self._post(messages, True, final)
@@ -318,7 +384,11 @@ class Chat:
             if not str(e).startswith("the model endpoint answered 400:"):
                 raise
         message = self._post(messages, False)
-        self._tools_refused = True
+        if final:
+            self._tool_choice_none_refused = True
+        else:
+            self._tools_refused = True
+            self._step("Note: endpoint refused tools; continuing without ask_edgepedia.")
         return message
 
     def _post(self, messages, tools, final=False):
@@ -333,7 +403,7 @@ class Chat:
             headers["Authorization"] = f"Bearer {self.api_key}"
         req = urllib.request.Request(self.base_url + "/chat/completions", data=json.dumps(body).encode("utf-8"), headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with _OPENER.open(req, timeout=self.timeout) as r:
                 raw = r.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             try:

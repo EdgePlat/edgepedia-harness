@@ -72,7 +72,7 @@ class _SiteHandler(_Handler):
 
     def _article(self, name):
         a = _recorded(name)
-        if a.get("section"):  # real API single-section answers carry no footer (web-clone/api/_fetchopts.js)
+        if a.get("section"):  # real API single-section answers carry no footer
             return self._send(200, a | {"markdown": a["markdown"] + COMMENT})
         footer = SYNTHETIC_TRANSLATED_FOOTER if a.get("lang", "en") != "en" else SYNTHETIC_FOOTER
         return self._send(200, a | {"markdown": a["markdown"] + COMMENT + footer})
