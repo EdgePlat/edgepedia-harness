@@ -1,0 +1,20 @@
+{
+  "name": "Inkling 2 Mini",
+  "mode": "tools",
+  "weights": {
+    "huggingface": "thinkingmachines/Inkling-2-Mini",
+    "gguf": "ggml-org/Inkling-2-Mini-GGUF"
+  },
+  "runners": {
+    "ollama": "inkling-2-mini:26b-a5b",
+    "lm_studio": "thinkingmachines/inkling-2-mini",
+    "mlx": "mlx-community/Inkling-2-Mini-4bit"
+  },
+  "hosted": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "model": "thinkingmachines/inkling-2-mini",
+    "api_key_env": "OPENROUTER_API_KEY"
+  },
+  "max_tokens": 8192,
+  "read_max_chars": 16000
+}

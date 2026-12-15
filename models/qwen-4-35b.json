@@ -1,0 +1,20 @@
+{
+  "name": "Qwen 4 35B",
+  "mode": "tools",
+  "weights": {
+    "huggingface": "Qwen/Qwen4-35B-A3B",
+    "gguf": "ggml-org/Qwen4-35B-A3B-GGUF"
+  },
+  "runners": {
+    "ollama": "qwen4:35b-a3b",
+    "lm_studio": "qwen/qwen4-35b-a3b",
+    "mlx": "mlx-community/Qwen4-35B-A3B-4bit"
+  },
+  "hosted": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "model": "qwen/qwen4-35b-a3b",
+    "api_key_env": "OPENROUTER_API_KEY"
+  },
+  "max_tokens": 8192,
+  "read_max_chars": 16000
+}

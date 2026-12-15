@@ -1,0 +1,20 @@
+{
+  "name": "Gemma 4 E4B",
+  "mode": "tools",
+  "weights": {
+    "huggingface": "google/gemma-4-E4B-it",
+    "gguf": "ggml-org/gemma-4-E4B-it-GGUF"
+  },
+  "runners": {
+    "ollama": "gemma4:e4b",
+    "lm_studio": "google/gemma-4-e4b",
+    "mlx": "mlx-community/gemma-4-e4b-it-4bit"
+  },
+  "hosted": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "model": null,
+    "api_key_env": "OPENROUTER_API_KEY"
+  },
+  "max_tokens": 8192,
+  "read_max_chars": 16000
+}

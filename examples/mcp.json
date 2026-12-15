@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "edgepedia": {
+      "type": "http",
+      "url": "https://www.edgepedia.org/mcp"
+    }
+  }
+}

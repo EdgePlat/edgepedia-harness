@@ -1,0 +1,50 @@
+{
+ "status": "pass",
+ "version": "1",
+ "releaseId": "2.2.0",
+ "serviceId": "edgepedia-api",
+ "description": "Edgepedia API",
+ "checks": {
+  "store:manifest": [
+   {
+    "componentType": "datastore",
+    "status": "pass",
+    "time": "2026-12-14T16:08:31.558Z",
+    "observedValue": "v20261214-041603"
+   }
+  ],
+  "search:index": [
+   {
+    "componentType": "component",
+    "status": "pass",
+    "observedValue": "index3",
+    "time": "2026-12-14T16:08:31.558Z"
+   }
+  ],
+  "mcp:server": [
+   {
+    "componentType": "component",
+    "status": "pass",
+    "observedValue": "on",
+    "time": "2026-12-14T16:08:31.558Z"
+   }
+  ],
+  "store:localized-slugs": [
+   {
+    "componentType": "component",
+    "status": "pass",
+    "observedValue": "zh,ar,hi",
+    "time": "2026-12-14T16:08:31.558Z",
+    "paths": {
+     "zh": "v20261214-041603/slugs-zh-6345268a67fc",
+     "ar": "v20261214-041603/slugs-ar-8cb3e1dbda37",
+     "hi": "v20261214-041603/slugs-hi-c02be9920766"
+    }
+   }
+  ]
+ },
+ "links": {
+  "about": "https://www.edgepedia.org/developers",
+  "api": "https://www.edgepedia.org/api/v1"
+ }
+}

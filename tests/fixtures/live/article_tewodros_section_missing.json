@@ -1,0 +1,14 @@
+{
+ "error": {
+  "code": "not_found",
+  "message": "No section of \"Tewodros II\" is headed \"reign\". Its sections: Lead; Background and rise; Unification and the campaign against Shoa; Reforms; The British expedition and Maqdala; Legacy.",
+  "sections": [
+   "Lead",
+   "Background and rise",
+   "Unification and the campaign against Shoa",
+   "Reforms",
+   "The British expedition and Maqdala",
+   "Legacy"
+  ]
+ }
+}

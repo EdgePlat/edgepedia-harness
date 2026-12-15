@@ -1,0 +1,31 @@
+{
+ "name": "edgepedia-en",
+ "release": "2.2.0",
+ "size": "top50k",
+ "lock_digest": "cb9c9958318b92d075f874752523c30fffee843f8f3026b46a589e2b38222465",
+ "store_version": "v20261214-041603",
+ "articles": 8,
+ "catalog_articles": 21,
+ "aliases": 192,
+ "built_at": "2026-12-14T16:12:37Z",
+ "files": [
+  {
+   "path": "articles/articles-00000.jsonl.gz",
+   "bytes": 41374,
+   "sha256": "c49358f2ddff3cf51f7356a3f853770c9ea37fff87413eb7c4e92cda71073fe9",
+   "rows": 8
+  },
+  {
+   "path": "catalog.jsonl.gz",
+   "bytes": 3290,
+   "sha256": "cc1191b0a05a395bfbcf645b1d2867679c99f2e62866991436f05fc525a704ab",
+   "rows": 21
+  },
+  {
+   "path": "aliases.jsonl.gz",
+   "bytes": 1566,
+   "sha256": "a1cb39449486251b862c68bb94a4f9e76d0538feb218f6e241f4ee1ecfdfdf01",
+   "rows": 192
+  }
+ ]
+}

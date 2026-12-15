@@ -1,0 +1,14 @@
+{
+ "query": "koalas",
+ "match": "partial",
+ "results": [
+  {
+   "id": "ep7rbwcy0a",
+   "title": "Koala",
+   "url": "https://www.edgepedia.org/koala",
+   "snippet": "Koala (Phascolarctos cinereus), an arboreal marsupial of eastern Australia, closest relative the wombat, feeding almost entirely on eucalypt leaves; endangered under the EPBC Act in QLD, NSW and ACT since February 2022, with chlamydia, habitat loss and heat as key threats.",
+   "excerpt": "Koala (Phascolarctos cinereus), an arboreal marsupial of eastern Australia, closest relative the wombat, feeding almost entirely on eucalypt leaves; endangered under the EPBC Act in QLD, NSW and ACT since February 2022, with chlamydia, habitat loss and heat as key threats.",
+   "match": "partial"
+  }
+ ]
+}

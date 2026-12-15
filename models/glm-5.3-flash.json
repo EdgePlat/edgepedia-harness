@@ -1,0 +1,20 @@
+{
+  "name": "GLM 5.3 Flash",
+  "mode": "tools",
+  "weights": {
+    "huggingface": "zai-org/GLM-5.3-Flash",
+    "gguf": "ggml-org/GLM-5.3-Flash-GGUF"
+  },
+  "runners": {
+    "ollama": null,
+    "lm_studio": null,
+    "mlx": "mlx-community/GLM-5.3-Flash-4bit"
+  },
+  "hosted": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "model": "z-ai/glm-5.3-flash",
+    "api_key_env": "OPENROUTER_API_KEY"
+  },
+  "max_tokens": 8192,
+  "read_max_chars": 16000
+}

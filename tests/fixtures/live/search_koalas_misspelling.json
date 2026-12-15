@@ -1,0 +1,30 @@
+{
+ "query": "What do koalas eat",
+ "match": "misspelling",
+ "results": [
+  {
+   "id": "ep756ahy36",
+   "title": "Kola Peninsula (Кольский полуостров)",
+   "url": "https://www.edgepedia.org/kola-peninsula",
+   "snippet": "Kola Peninsula (Кольский полуостров), Russian Arctic peninsula between the Barents and White Seas in Murmansk Oblast; ice-free Murman coast, apatite and nickel mining, Murmansk port, and major naval nuclear bases.",
+   "excerpt": "Kola Peninsula (Кольский полуостров), Russian Arctic peninsula between the Barents and White Seas in Murmansk Oblast; ice-free Murman coast, apatite and nickel mining, Murmansk port, and major naval nuclear bases.",
+   "match": "misspelling"
+  },
+  {
+   "id": "epz50hd7wk",
+   "title": "Vani Kola",
+   "url": "https://www.edgepedia.org/vani-kola",
+   "snippet": "Vani Kola is an Indian venture capitalist who founded and leads Kalaari Capital in Bengaluru, after 22 years in Silicon Valley, where she founded and sold two software companies before moving to India in 2006.",
+   "excerpt": "Vani Kola is an Indian venture capitalist who founded and leads Kalaari Capital in Bengaluru, after 22 years in Silicon Valley, where she founded and sold two software companies before moving to India in 2006.",
+   "match": "misspelling"
+  },
+  {
+   "id": "epsr6s6w7a",
+   "title": "Inca Kola",
+   "url": "https://www.edgepedia.org/inca-kola",
+   "snippet": "Inca Kola, also called the Golden Kola, is a yellow lemon verbena-flavored Peruvian soft drink created in 1935 by Joseph Robinson Lindley; since 1999 a Coca-Cola and Lindley joint venture, it leads Peru's soft drink market.",
+   "excerpt": "Inca Kola, also called the Golden Kola, is a yellow lemon verbena-flavored Peruvian soft drink created in 1935 by Joseph Robinson Lindley; since 1999 a Coca-Cola and Lindley joint venture, it leads Peru's soft drink market.",
+   "match": "misspelling"
+  }
+ ]
+}
